@@ -19,7 +19,7 @@ const providerCache = new Map<number, ethers.providers.JsonRpcProvider>();
 
 // Rate limiting to prevent excessive API calls
 const requestCache = new Map<string, { result: unknown; timestamp: number }>();
-const requestQueue = new Map<number, Promise<unknown>>();
+const requestQueue = new Map<string, Promise<unknown>>();
 
 /**
  * Debounced request handler to prevent duplicate API calls
@@ -42,8 +42,8 @@ function debouncedRequest<T>(
   }
 
   // Check if request is already in progress
-  if (requestQueue.has(chainId)) {
-    return requestQueue.get(chainId)! as Promise<T>;
+  if (requestQueue.has(cacheKey)) {
+    return requestQueue.get(cacheKey)! as Promise<T>;
   }
 
   // Check minimum request interval for this chain
@@ -58,16 +58,16 @@ function debouncedRequest<T>(
           const result = await requestFn();
           // Cache the result
           requestCache.set(cacheKey, { result, timestamp: Date.now() });
-          requestQueue.delete(chainId);
+          requestQueue.delete(cacheKey);
           resolve(result);
         } catch (error) {
-          requestQueue.delete(chainId);
+          requestQueue.delete(cacheKey);
           reject(error);
         }
       }, waitTime);
     });
 
-    requestQueue.set(chainId, promise);
+    requestQueue.set(cacheKey, promise);
     return promise;
   }
 
@@ -77,35 +77,28 @@ function debouncedRequest<T>(
       // Cache the result
       requestCache.set(cacheKey, { result, timestamp: Date.now() });
       // Remove from queue
-      requestQueue.delete(chainId);
+      requestQueue.delete(cacheKey);
       return result as T;
     })
     .catch((error) => {
       // Remove from queue on error
-      requestQueue.delete(chainId);
+      requestQueue.delete(cacheKey);
       throw error;
     });
 
-  requestQueue.set(chainId, promise);
+  requestQueue.set(cacheKey, promise);
   return promise;
 }
 
 /**
  * Get provider for Base chain only
- * @param chainId - Optional chain ID (will always use Base)
+ * @param chainId - Defaults to Base. Unsupported networks throw.
  * @returns ethers provider for Base chain
  */
 export function getProvider(
   chainId?: number
 ): ethers.providers.JsonRpcProvider {
-  // Always use Base chain
-  const targetChainId = BASE_CHAIN_CONFIG.chainId;
-
-  if (chainId && chainId !== BASE_CHAIN_CONFIG.chainId) {
-    console.warn(
-      `Chain ID ${chainId} not supported. Using Base chain (${BASE_CHAIN_CONFIG.chainId})`
-    );
-  }
+  const targetChainId = getChainConfig(chainId ?? BASE_CHAIN_CONFIG.chainId).chainId;
 
   // Check if provider is already cached
   if (providerCache.has(targetChainId)) {
@@ -128,7 +121,7 @@ export function getProvider(
 }
 
 /**
- * Get provider for multiple chains (will return Base for all)
+ * Resolve providers only for supported chains
  * @param chainIds - Array of chain IDs
  * @returns Map of chainId to Base provider
  */
@@ -136,10 +129,9 @@ export function getMultiChainProviders(
   chainIds: number[]
 ): Map<number, ethers.providers.JsonRpcProvider> {
   const providers = new Map<number, ethers.providers.JsonRpcProvider>();
-  const baseProvider = getProvider();
 
   for (const chainId of chainIds) {
-    providers.set(chainId, baseProvider);
+    providers.set(chainId, getProvider(chainId));
   }
 
   return providers;
@@ -157,9 +149,7 @@ export function getSupportedChainIds(): number[] {
  */
 export function getChainConfig(chainId: number) {
   if (chainId !== BASE_CHAIN_CONFIG.chainId) {
-    console.warn(
-      `Chain ID ${chainId} not supported. Returning Base chain config.`
-    );
+    throw new Error(`Unsupported chain ${chainId}. Select Base (8453)`);
   }
   return BASE_CHAIN_CONFIG;
 }

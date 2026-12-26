@@ -26,17 +26,17 @@ jobs:
   build:
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v6
         with:
           fetch-depth: 0 # so VitePress "last updated" timestamps are accurate
 
       - name: Install pnpm
-        uses: pnpm/action-setup@v4 # version comes from the repo's "packageManager" field
+        uses: pnpm/action-setup@v6 # version comes from the repo's "packageManager" field
 
       - name: Setup Node
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@v6
         with:
-          node-version: 20
+          node-version: 24
           cache: pnpm
 
       - run: pnpm install --frozen-lockfile

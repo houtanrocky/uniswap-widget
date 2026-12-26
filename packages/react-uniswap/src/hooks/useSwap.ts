@@ -1,5 +1,5 @@
 import { ethers } from "ethers";
-import { executeSwap, type SwapState } from "@uniswap-widget/core";
+import { executeSwap, type SwapControls, type SwapState } from "@uniswap-widget/core";
 
 /**
  * React binding for the core `executeSwap`. Manages loading/error state; the
@@ -10,7 +10,9 @@ export default function useSwap({
   setState,
   onSwap,
   signer,
-}: {
+  slippageBps,
+  approvalMode,
+}: SwapControls & {
   state: SwapState;
   setState: React.Dispatch<React.SetStateAction<SwapState>>;
   onSwap?: (inputAmount: string, outputAmount: string) => Promise<void>;
@@ -27,24 +29,25 @@ export default function useSwap({
       return;
     }
 
-    setState((prev) => ({ ...prev, txLoading: true }));
+    if (state.loading || !state.outputAmount) return;
 
     try {
       await executeSwap({
         signer,
+        slippageBps,
+        approvalMode,
         inputToken: state.inputToken,
         outputToken: state.outputToken,
         inputAmount: state.inputAmount,
         outputAmount: state.outputAmount,
         onSwap,
       });
+      setState(prev => ({ ...prev, inputAmount: "", outputAmount: "", error: null }));
     } catch (error) {
       setState((prev) => ({
         ...prev,
         error: error instanceof Error ? error.message : "Swap failed",
       }));
-    } finally {
-      setState((prev) => ({ ...prev, txLoading: false }));
     }
   }
 

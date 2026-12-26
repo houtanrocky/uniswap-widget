@@ -3,18 +3,12 @@ import { ethers } from "ethers";
 import type { PoolConfig, TokenInfo } from "../types";
 
 // Mock the trading layer so getQuote's orchestration is tested in isolation.
-const { simulateTransaction, getQuotedAmount, getTokenOutDecimals, ctor } =
-  vi.hoisted(() => ({
-    simulateTransaction: vi.fn(),
-    getQuotedAmount: vi.fn(),
-    getTokenOutDecimals: vi.fn(),
-    ctor: vi.fn(),
-  }));
+const { quote, ctor } = vi.hoisted(() => ({ quote: vi.fn(), ctor: vi.fn() }));
 
 vi.mock("../libs/trading", () => ({
   TokenSwapper: vi.fn().mockImplementation((...args: unknown[]) => {
     ctor(...args);
-    return { simulateTransaction, getQuotedAmount, getTokenOutDecimals };
+    return { getQuote: quote, verifyDecimals: vi.fn() };
   }),
 }));
 
@@ -42,7 +36,7 @@ const poolConfig: PoolConfig = {
   poolAddress: "0x912567c105A172777e56411DD0AA4Acc10e628a9",
   version: "V2",
 };
-const signer = {} as ethers.Signer;
+const signer = { provider: {}, getChainId: async () => 8453 } as unknown as ethers.Signer;
 
 beforeEach(() => {
   vi.clearAllMocks();
@@ -50,18 +44,16 @@ beforeEach(() => {
 
 describe("getQuote", () => {
   it("returns the formatted output amount and direct route info", async () => {
-    simulateTransaction.mockResolvedValue("Ok");
-    getQuotedAmount.mockResolvedValue(ethers.BigNumber.from("2500000")); // 2.5 @ 6dp
-    getTokenOutDecimals.mockResolvedValue(6);
-
+    quote.mockResolvedValue({ userAmount: "2.5" });
     const result = await getQuote({
       signer,
       inputToken: tokenIn,
       outputToken: tokenOut,
-      inputAmount: "1",
+      inputAmount: "1.000000000000000001",
       poolConfig,
     });
 
+    expect(quote).toHaveBeenCalledWith("1000000000000000001");
     expect(result.outputAmount).toBe("2.5");
     expect(result.routeInfo).toEqual({
       isDirectRoute: true,
@@ -77,8 +69,8 @@ describe("getQuote", () => {
     );
   });
 
-  it("throws when the simulation does not return Ok", async () => {
-    simulateTransaction.mockResolvedValue("Insufficient liquidity");
+  it("reports router quote errors", async () => {
+    quote.mockResolvedValue({ error: "Insufficient liquidity" });
     await expect(
       getQuote({
         signer,
@@ -88,11 +80,9 @@ describe("getQuote", () => {
         poolConfig,
       })
     ).rejects.toThrow("Quote simulation failed: Insufficient liquidity");
-    expect(getQuotedAmount).not.toHaveBeenCalled();
   });
 
   it("bails out (without quoting) when the signal is already aborted", async () => {
-    simulateTransaction.mockResolvedValue("Ok");
     const controller = new AbortController();
     controller.abort();
 
@@ -106,6 +96,6 @@ describe("getQuote", () => {
         signal: controller.signal,
       })
     ).rejects.toThrow();
-    expect(getQuotedAmount).not.toHaveBeenCalled();
+    expect(quote).not.toHaveBeenCalled();
   });
 });

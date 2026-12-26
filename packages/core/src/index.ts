@@ -13,6 +13,8 @@ export { TokenSwapper } from "./libs/trading";
 // binding are thin wrappers around these.
 export { getQuote } from "./swap/quote";
 export type { GetQuoteParams, QuoteResult } from "./swap/quote";
+export { swapSummary, minimumOutput } from "./swap/safety";
+export type { SwapControls } from "./swap/safety";
 export { executeSwap } from "./swap/execute";
 export type { ExecuteSwapParams } from "./swap/execute";
 export { searchTokens, convertSearchTokenToInfo } from "./swap/search";

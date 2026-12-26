@@ -36,7 +36,7 @@ docs/                # architecture & design decision records
 ## Quick start
 
 ```bash
-# Node + Corepack (pins pnpm via the "packageManager" field)
+# Node 24 + Corepack (pins pnpm via the "packageManager" field)
 corepack enable pnpm
 
 pnpm install         # install & link every workspace package
@@ -75,6 +75,32 @@ cp examples/basic/.env.example examples/basic/.env
 |---------|------|-------------|
 | [`@examples/basic`](examples/basic/README.md) | `examples/basic` | React consumer app; the reference for the widget's host-app contract (Tailwind + API proxy + env). |
 | [`@examples/vue`](examples/vue/README.md) | `examples/vue` | Vue consumer app; the Vue counterpart of the React example. |
+
+## Swap controls
+
+The widget supports direct V2 swaps on Base (chain 8453). Both tokens, the read
+RPC and the connected wallet must use Base. Pass amounts as decimal strings.
+The core checks token decimals against the contracts before quoting and trading.
+
+| React prop / core option | Vue prop | Default | Behavior |
+|---|---|---|---|
+| `slippageBps` | `slippage-bps` | `0` | Integer from 0 to 9999. For instance, 50 means 0.5%. |
+| `approvalMode` | `approval-mode` | `"exact"` | Request the input amount when allowance is insufficient. Use `"unlimited"` only to explicitly authorize the maximum allowance. |
+
+Existing sufficient allowances are reused. Exact mode does not revoke previous
+approvals. Minimum output is rounded down to whole base units and must be positive.
+With zero tolerance a worse price causes the swap to revert. The `onSwap`
+callback receives the input and quoted output after a successful receipt.
+The actual amount received may differ from the quote.
+
+## Preview packages
+
+After verification on pull requests and pushes to `main`, CI publishes all three
+libraries through [pkg.pr.new](https://github.com/stackblitz-labs/pkg.pr.new)
+using pnpm packing and commit-specific preview versions. Install the
+[GitHub App](https://github.com/apps/pkg-pr-new) on the repository once.
+Use the install command in the PR comment or workflow log. Stable npm publishing
+remains a separate release or manual workflow.
 
 ## Version management
 

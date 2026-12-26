@@ -9,6 +9,7 @@ vi.mock("@uniswap-widget/core", async (importActual) => {
   return { ...actual, getQuote: vi.fn(), executeSwap: vi.fn() };
 });
 
+import { executeSwap, getQuote, RATE_LIMIT_CONFIG } from "@uniswap-widget/core";
 import SwapWidget from "./SwapWidget.vue";
 import { WALLET_KEY } from "../wallet/context";
 import type { WalletConnection } from "../wallet/types";
@@ -48,4 +49,37 @@ describe("SwapWidget.vue", () => {
     const input = wrapper.get('input[inputmode="decimal"]');
     expect((input.element as HTMLInputElement).disabled).toBe(true);
   });
+});
+
+it("invalidates the previous quote and passes current controls to execution", async () => {
+  vi.useFakeTimers();
+  const wrapper = mount(SwapWidget, {
+    props: { slippageBps: 50, approvalMode: "exact" },
+    global: {
+      provide: { [WALLET_KEY as symbol]: {
+        isConnected: ref(true), address: ref("0xUser"), getSigner: async () => ({}), connect: vi.fn(),
+      } },
+    },
+  });
+  try {
+    vi.mocked(getQuote).mockResolvedValue({ outputAmount: "2", routeInfo: { isDirectRoute: true } });
+    vi.mocked(executeSwap).mockResolvedValue("0xhash");
+    const input = wrapper.get('input[inputmode="decimal"]');
+    await input.setValue("1");
+    await vi.advanceTimersByTimeAsync(RATE_LIMIT_CONFIG.QUOTE_DEBOUNCE);
+    expect(wrapper.text()).toContain("Minimum received: 1.99");
+    await input.setValue("2");
+    expect(wrapper.get("button").attributes("disabled")).toBeDefined();
+    await input.setValue("");
+    await input.setValue("1");
+    await vi.advanceTimersByTimeAsync(RATE_LIMIT_CONFIG.QUOTE_DEBOUNCE);
+    expect(getQuote).toHaveBeenCalledTimes(2);
+    await wrapper.get("button").trigger("click");
+    expect(executeSwap).toHaveBeenCalledWith(expect.objectContaining({
+      slippageBps: 50, approvalMode: "exact", inputAmount: "1", outputAmount: "2",
+    }));
+  } finally {
+    wrapper.unmount();
+    vi.useRealTimers();
+  }
 });

@@ -46,3 +46,11 @@ Network calls expect the host app to proxy two paths (see the examples'
 
 - `/api/base-rpc` → a Base RPC endpoint
 - `/api/uniswap/v2/...` → Uniswap's token search API
+
+## Executing a swap
+
+Use a Base V2 pair, a signer on chain 8453 and decimal strings for amounts.
+Pass the unadjusted quote as `outputAmount`. Set `slippageBps` from 0 to 9999
+(default 0) and `approvalMode` to `"exact"` (default) or `"unlimited"`.
+Existing sufficient allowances are reused. The success callback receives the
+quoted output after the swap receipt confirms success.

@@ -1,6 +1,6 @@
 import { ethers } from "ethers";
 import { TokenSwapper } from "../libs/trading";
-import { fromReadableAmount } from "../utils/conversion";
+import { assertBasePair, assertBaseWallet, parseAmount } from "./safety";
 import type { PoolConfig, TokenInfo } from "../types";
 
 export interface GetQuoteParams {
@@ -37,8 +37,16 @@ export async function getQuote({
   poolConfig,
   signal,
 }: GetQuoteParams): Promise<QuoteResult> {
-  // Convert the human-readable input amount to wei using the input decimals.
-  const amountInWei = fromReadableAmount(Number(inputAmount), inputToken.decimals);
+  signal?.throwIfAborted();
+  assertBasePair(inputToken, outputToken);
+  assertBasePair(poolConfig.tokenIn, poolConfig.tokenOut);
+  if (poolConfig.version !== "V2" ||
+      poolConfig.tokenIn.address.toLowerCase() !== inputToken.address.toLowerCase() ||
+      poolConfig.tokenOut.address.toLowerCase() !== outputToken.address.toLowerCase()) {
+    throw new Error("Select a matching Base V2 token pair");
+  }
+  const amountInWei = parseAmount(inputAmount, inputToken.decimals);
+  await assertBaseWallet(signer);
 
   const swapper = new TokenSwapper(
     inputToken.address,
@@ -47,20 +55,14 @@ export async function getQuote({
     signer
   );
 
-  const simulationResult = await swapper.simulateTransaction(amountInWei.toString());
-  if (simulationResult !== "Ok") {
-    throw new Error(`Quote simulation failed: ${simulationResult}`);
-  }
-
-  if (signal?.aborted) {
-    throw new DOMException("Aborted", "AbortError");
-  }
-
-  const quotedAmountOut = await swapper.getQuotedAmount(amountInWei.toString());
-  const outDecimals = await swapper.getTokenOutDecimals();
+  await swapper.verifyDecimals(inputToken.decimals, outputToken.decimals);
+  signal?.throwIfAborted();
+  const result = await swapper.getQuote(amountInWei.toString());
+  signal?.throwIfAborted();
+  if (result.error) throw new Error(`Quote simulation failed: ${result.error}`);
 
   return {
-    outputAmount: ethers.utils.formatUnits(quotedAmountOut, outDecimals),
+    outputAmount: result.userAmount,
     routeInfo: {
       isDirectRoute: true,
       routeString: `Direct via ${poolConfig.tokenIn.symbol}/${poolConfig.tokenOut.symbol} Pool`,

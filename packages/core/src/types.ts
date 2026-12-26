@@ -1,3 +1,4 @@
+import type { SwapControls } from "./swap/safety";
 import { Token } from "@uniswap/sdk-core";
 import type { FeeAmount } from "@uniswap/v3-sdk";
 
@@ -155,7 +156,7 @@ export interface ThemeConfig {
   };
 }
 
-export interface SwapProps {
+export interface SwapProps extends SwapControls {
   poolConfig?: PoolConfig;
   theme?: Partial<ThemeConfig>;
   allowTokenChange?: boolean;

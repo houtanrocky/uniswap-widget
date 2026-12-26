@@ -3,6 +3,7 @@ import { computed } from "vue";
 import {
   DEFAULT_POOL_CONFIG,
   lightTheme,
+  swapSummary,
   type PoolConfig,
   type ThemeConfig,
   type TokenInfo,
@@ -14,6 +15,8 @@ import { useSwap } from "../composables/useSwap";
 
 const props = withDefaults(
   defineProps<{
+    slippageBps?: number;
+    approvalMode?: "exact" | "unlimited";
     poolConfig?: PoolConfig;
     theme?: Partial<ThemeConfig>;
     allowTokenChange?: boolean;
@@ -48,15 +51,18 @@ const state = createWidgetState();
 const { isConnected, address, getSigner, connect, disconnect, AccountButton } =
   useWallet();
 
-useQuote({ state, poolConfig, getSigner });
-const { swap, isSwapping } = useSwap({ state, getSigner, onSwap: props.onSwap });
+useQuote({ connected: isConnected, address, state, poolConfig, getSigner });
+const { swap, isSwapping } = useSwap({ controls: props, state, getSigner, onSwap: props.onSwap });
+
+const summary = computed(() => state.outputAmount
+  ? swapSummary(state.outputAmount, poolConfig.value.tokenOut, props)
+  : undefined);
 
 const swapDisabled = computed(
   () =>
     state.loading ||
     isSwapping.value ||
-    !state.inputAmount ||
-    Number(state.inputAmount) <= 0
+    !summary.value?.minimum
 );
 
 const priceRatio = computed(() => {
@@ -102,7 +108,7 @@ function tokenLogo(token: TokenInfo): string | undefined {
       <div class="flex items-center">
         <input
           type="text"
-          :disabled="!isConnected"
+          :disabled="!isConnected || isSwapping"
           :value="state.inputAmount"
           inputmode="decimal"
           placeholder="0"
@@ -216,6 +222,14 @@ function tokenLogo(token: TokenInfo): string | undefined {
           </div>
         </div>
       </div>
+    </div>
+
+    <div v-if="summary" class="mb-2 text-sm" aria-live="polite">
+      <template v-if="summary.error">{{ summary.error }}</template>
+      <template v-else>
+        Minimum received: {{ summary.minimum }} {{ poolConfig.tokenOut.symbol }}<br />
+        Slippage: {{ summary.slippage }}% · New approval: {{ summary.approvalMode }}
+      </template>
     </div>
 
     <!-- Error Message -->

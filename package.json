@@ -35,6 +35,7 @@
     "eslint-plugin-react-hooks": "catalog:",
     "eslint-plugin-react-refresh": "catalog:",
     "globals": "catalog:",
+    "pkg-pr-new": "0.0.96",
     "typescript": "catalog:",
     "typescript-eslint": "catalog:"
   }
