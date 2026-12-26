@@ -1,6 +1,6 @@
 {
   "name": "@uniswap-widget/vue",
-  "version": "1.0.7",
+  "version": "1.1.0",
   "type": "module",
   "description": "Open-source Vue 3 Uniswap swap widget with composables, wallet adapters, and shared TypeScript core",
   "license": "MIT",
