@@ -66,7 +66,9 @@ export async function confirmTransaction(
   hash: string,
   action: "Approval" | "Swap"
 ) {
-  const receipt = await provider.waitForTransaction(hash);
+  const receipt = await provider.waitForTransaction(hash, 1, 180_000).catch(() => {
+    throw new Error(`${action} confirmation pending. Check ${hash} on Base before retrying.`);
+  });
   if (receipt?.status !== 1) {
     throw new Error(`${action} ${receipt?.status === 0 ? "reverted" : "could not be confirmed"} (${hash})`);
   }

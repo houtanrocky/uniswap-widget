@@ -85,7 +85,7 @@ const SwapWidget: React.FC<SwapProps> = ({
   }, [isConnected]);
 
   // Always call hooks, but pass undefined if no signer
-  useQuote({ state, setState, poolConfig, signer: signer || undefined });
+  const retryQuote = useQuote({ state, setState, poolConfig, signer: signer || undefined });
   const { swap } = useSwap({ slippageBps, approvalMode, state, setState, onSwap, signer: signer || undefined });
 
   const summary = state.outputAmount
@@ -281,8 +281,11 @@ const SwapWidget: React.FC<SwapProps> = ({
 
       {/* Error Message */}
       {state.error && (
-        <div className="mb-2 p-4 bg-red-50 text-red-500 rounded-2xl overflow-x-hidden">
+        <div role="alert" className="mb-2 p-4 bg-red-50 text-red-500 rounded-2xl overflow-x-hidden">
           {state.error}
+          {signer && state.inputAmount && !state.outputAmount && (
+            <button type="button" className="ml-2 underline" onClick={retryQuote}>Retry quote</button>
+          )}
         </div>
       )}
 

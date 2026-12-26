@@ -1,5 +1,5 @@
 import { ethers } from "ethers";
-import { executeSwap, type SwapControls, type SwapState } from "@uniswap-widget/core";
+import { executeSwap, swapErrorMessage, type SwapControls, type SwapState } from "@uniswap-widget/core";
 
 /**
  * React binding for the core `executeSwap`. Manages loading/error state; the
@@ -46,7 +46,7 @@ export default function useSwap({
     } catch (error) {
       setState((prev) => ({
         ...prev,
-        error: error instanceof Error ? error.message : "Swap failed",
+        error: swapErrorMessage(error),
       }));
     }
   }

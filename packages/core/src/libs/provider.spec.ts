@@ -1,5 +1,5 @@
 import { expect, it, vi } from "vitest";
-import { getChainConfig, getMultiChainProviders, getProvider, makeProviderRequest } from "./provider";
+import { clearRequestCache, getChainConfig, getMultiChainProviders, getProvider, makeProviderRequest } from "./provider";
 
 it("rejects unsupported networks instead of substituting Base", () => {
   expect(() => getProvider(0)).toThrow("Base");
@@ -17,4 +17,18 @@ it("keeps parallel token balances distinct and shares identical reads", async ()
   ]);
   expect(balances).toEqual(["1.25", "15000", "1.25"]);
   expect(first).toHaveBeenCalledOnce();
+});
+
+it("does not cache failed reads or restore stale responses after a clear", async () => {
+  const read = vi.fn().mockRejectedValueOnce(new Error("offline")).mockResolvedValue("fresh");
+  await expect(makeProviderRequest(8453, "balance", read)).rejects.toThrow("offline");
+  let finish!: (value: string) => void;
+  const old = makeProviderRequest(8453, "balance", () => new Promise<string>(resolve => { finish = resolve; }));
+  await Promise.resolve();
+  clearRequestCache();
+  expect(await makeProviderRequest(8453, "balance", read)).toBe("fresh");
+  finish("stale");
+  await old;
+  expect(await makeProviderRequest(8453, "balance", read)).toBe("fresh");
+  expect(read).toHaveBeenCalledTimes(2);
 });

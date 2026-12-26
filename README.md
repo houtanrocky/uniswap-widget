@@ -93,6 +93,19 @@ With zero tolerance a worse price causes the swap to revert. The `onSwap`
 callback receives the input and quoted output after a successful receipt.
 The actual amount received may differ from the quote.
 
+## Reliability checks
+
+The React and Vue bindings share `scheduleQuote`. Editing the amount or changing
+the pair cancels previous updates. A quote times out after 15 seconds and the
+retry button requests a fresh price. Simultaneous reads for the same pair and
+amount share work. Completed prices are never cached. A transaction confirmation
+timeout includes the hash so the user can check it before submitting again.
+
+Run `pnpm exec playwright install chromium` once, then `pnpm test:browser`.
+The browser suite serves isolated React and Vue widgets on loopback ports 4810
+and 4811. It simulates the wallet and JSON-RPC endpoint, exercises real contract
+encoding and decoding, and never needs private keys or funds.
+
 ## Preview packages
 
 After verification on pull requests and pushes to `main`, CI publishes all three

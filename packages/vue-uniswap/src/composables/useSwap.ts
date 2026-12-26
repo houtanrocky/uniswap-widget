@@ -1,6 +1,6 @@
 import { ref } from "vue";
 import type { ethers } from "ethers";
-import { executeSwap, type SwapControls } from "@uniswap-widget/core";
+import { executeSwap, swapErrorMessage, type SwapControls } from "@uniswap-widget/core";
 import type { WidgetState } from "./state";
 
 /**
@@ -37,7 +37,7 @@ export function useSwap(options: {
       state.inputAmount = "";
       state.outputAmount = "";
     } catch (error) {
-      state.error = error instanceof Error ? error.message : "Swap failed";
+      state.error = swapErrorMessage(error);
     } finally {
       isSwapping.value = false;
     }

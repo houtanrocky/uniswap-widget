@@ -1,0 +1,12 @@
+<!doctype html>
+<div id="app"></div>
+<script type="module">
+  import { createApp, h, ref } from "vue";
+  import SwapWidget from "./src/components/SwapWidget.vue";
+  import { WALLET_KEY } from "./src/wallet/context";
+  createApp({ render: () => h(SwapWidget, { slippageBps: 50 }) })
+    .provide(WALLET_KEY, {
+      isConnected: ref(true), address: ref(undefined),
+      getSigner: async () => window.testSigner, connect() {},
+    }).mount("#app");
+</script>

@@ -30,62 +30,29 @@ function debouncedRequest<T>(
   requestFn: () => Promise<T>
 ): Promise<T> {
   const cacheKey = `${chainId}-${requestKey}`;
-  const chainSettings = getChainRateLimitSettings();
-
-  // Check cache first
   const cached = requestCache.get(cacheKey);
-  if (
-    cached &&
-    Date.now() - cached.timestamp < RATE_LIMIT_CONFIG.CACHE_DURATION
-  ) {
+  const now = Date.now();
+  if (cached && now - cached.timestamp < RATE_LIMIT_CONFIG.CACHE_DURATION) {
     return Promise.resolve(cached.result as T);
   }
 
-  // Check if request is already in progress
-  if (requestQueue.has(cacheKey)) {
-    return requestQueue.get(cacheKey)! as Promise<T>;
+  const pending = requestQueue.get(cacheKey);
+  if (pending) return pending as Promise<T>;
+
+  // Clear expired entries even when the next request has a different key.
+  for (const [key, entry] of requestCache) {
+    if (now - entry.timestamp >= RATE_LIMIT_CONFIG.CACHE_DURATION) requestCache.delete(key);
   }
 
-  // Check minimum request interval for this chain
-  const lastRequestTime = cached?.timestamp || 0;
-  const timeSinceLastRequest = Date.now() - lastRequestTime;
-  if (timeSinceLastRequest < chainSettings.MIN_REQUEST_INTERVAL) {
-    // Wait for the minimum interval
-    const waitTime = chainSettings.MIN_REQUEST_INTERVAL - timeSinceLastRequest;
-    const promise = new Promise<T>((resolve, reject) => {
-      setTimeout(async () => {
-        try {
-          const result = await requestFn();
-          // Cache the result
-          requestCache.set(cacheKey, { result, timestamp: Date.now() });
-          requestQueue.delete(cacheKey);
-          resolve(result);
-        } catch (error) {
-          requestQueue.delete(cacheKey);
-          reject(error);
-        }
-      }, waitTime);
-    });
-
-    requestQueue.set(cacheKey, promise);
-    return promise;
-  }
-
-  // Make new request
-  const promise = requestFn()
-    .then((result) => {
-      // Cache the result
+  const promise = Promise.resolve().then(requestFn).then(result => {
+    if (requestQueue.get(cacheKey) === promise) {
       requestCache.set(cacheKey, { result, timestamp: Date.now() });
-      // Remove from queue
-      requestQueue.delete(cacheKey);
-      return result as T;
-    })
-    .catch((error) => {
-      // Remove from queue on error
-      requestQueue.delete(cacheKey);
-      throw error;
-    });
-
+    }
+    return result;
+  }).finally(() => {
+    // A clear followed by a new read must not be undone by an older response.
+    if (requestQueue.get(cacheKey) === promise) requestQueue.delete(cacheKey);
+  });
   requestQueue.set(cacheKey, promise);
   return promise;
 }

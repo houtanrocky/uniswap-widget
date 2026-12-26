@@ -133,3 +133,22 @@ describe("Base V2 swap pipeline", () => {
     expect(onSwap).not.toHaveBeenCalled();
   });
 });
+
+it("reports an uncertain confirmation with its hash and never resends", async () => {
+  waitForTransaction.mockRejectedValue(new Error("offline"));
+  await expect(executeSwap(params)).rejects.toThrow(/Check 0xswap on Base before retrying/);
+  expect(send).toHaveBeenCalledOnce();
+  expect(onSwap).not.toHaveBeenCalled();
+});
+
+it("keeps a confirmed swap successful even when the host callback fails", async () => {
+  const report = vi.spyOn(console, "error").mockImplementation(() => {});
+  try {
+    onSwap.mockRejectedValue(new Error("callback failure"));
+    await expect(executeSwap(params)).resolves.toBe("0xswap");
+    expect(report).toHaveBeenCalledOnce();
+    expect(send).toHaveBeenCalledOnce();
+  } finally {
+    report.mockRestore();
+  }
+});

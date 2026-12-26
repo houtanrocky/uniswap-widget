@@ -99,3 +99,35 @@ describe("getQuote", () => {
     expect(quote).not.toHaveBeenCalled();
   });
 });
+
+it("shares simultaneous reads while keeping cancellation local and prices fresh", async () => {
+  const request = { signer, inputToken: tokenIn, outputToken: tokenOut, inputAmount: "1", poolConfig };
+  const controller = new AbortController();
+  quote.mockImplementationOnce(async () => {
+    controller.abort();
+    return { userAmount: "2" };
+  });
+  const cancelled = getQuote({ ...request, signal: controller.signal });
+  const live = getQuote(request);
+  await expect(cancelled).rejects.toMatchObject({ name: "AbortError" });
+  await expect(live).resolves.toMatchObject({ outputAmount: "2" });
+  expect(quote).toHaveBeenCalledOnce();
+  quote.mockResolvedValueOnce({ userAmount: "3" });
+  await expect(getQuote(request)).resolves.toMatchObject({ outputAmount: "3" });
+  expect(quote).toHaveBeenCalledTimes(2);
+});
+
+it("evicts stalled RPC reads so a later quote can recover", async () => {
+  vi.useFakeTimers();
+  try {
+    const request = { signer, inputToken: tokenIn, outputToken: tokenOut, inputAmount: "7", poolConfig };
+    quote.mockReturnValueOnce(new Promise(() => {}));
+    const failed = expect(getQuote(request)).rejects.toThrow("timed out");
+    await vi.runAllTimersAsync();
+    await failed;
+    quote.mockResolvedValueOnce({ userAmount: "12" });
+    await expect(getQuote(request)).resolves.toMatchObject({ outputAmount: "12" });
+  } finally {
+    vi.useRealTimers();
+  }
+});

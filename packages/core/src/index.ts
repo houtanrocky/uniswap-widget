@@ -11,6 +11,8 @@ export { TokenSwapper } from "./libs/trading";
 
 // Shared swap operations  the reactive hooks/composables in each framework
 // binding are thin wrappers around these.
+export { scheduleQuote } from "./swap/lifecycle";
+export { swapErrorMessage } from "./swap/errors";
 export { getQuote } from "./swap/quote";
 export type { GetQuoteParams, QuoteResult } from "./swap/quote";
 export { swapSummary, minimumOutput } from "./swap/safety";

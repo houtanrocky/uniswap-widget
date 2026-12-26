@@ -57,7 +57,7 @@ describe("executeSwap", () => {
 
     expect(hash).toBe("0xhash");
     expect(executeSwapMethod).toHaveBeenCalledWith(ethers.utils.parseEther("1"), ethers.utils.parseEther("2"), "0xUser", undefined, undefined);
-    expect(waitForTransaction).toHaveBeenCalledWith("0xhash");
+    expect(waitForTransaction).toHaveBeenCalledWith("0xhash", 1, 180_000);
     expect(onSwap).toHaveBeenCalledWith("1", "2");
   });
 
