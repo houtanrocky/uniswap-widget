@@ -93,14 +93,39 @@ With zero tolerance a worse price causes the swap to revert. The `onSwap`
 callback receives the input and quoted output after a successful receipt.
 The actual amount received may differ from the quote.
 
+## Reliability checks
+
+The React and Vue bindings share `scheduleQuote`. Editing the amount or changing
+the pair cancels previous updates. A quote times out after 15 seconds and the
+retry button requests a fresh price. Simultaneous reads for the same pair and
+amount share work. Completed prices are never cached. A transaction confirmation
+timeout includes the hash so the user can check it before submitting again.
+
+Run `pnpm exec playwright install chromium` once, then `pnpm test:browser`.
+The browser suite serves isolated React and Vue widgets on loopback ports 4810
+and 4811. It simulates the wallet and JSON-RPC endpoint, exercises real contract
+encoding and decoding, and never needs private keys or funds.
+
 ## Preview packages
 
 After verification on pull requests and pushes to `main`, CI publishes all three
 libraries through [pkg.pr.new](https://github.com/stackblitz-labs/pkg.pr.new)
 using pnpm packing and commit-specific preview versions. Install the
 [GitHub App](https://github.com/apps/pkg-pr-new) on the repository once.
-Use the install command in the PR comment or workflow log. Stable npm publishing
-remains a separate release or manual workflow.
+Use the install command in the PR comment or workflow log. Stable npm publishing follows verification on main.
+
+## Stable npm releases
+
+Bump the versions in the package manifests before merging. Bump both bindings
+when updating core so consumers receive the new exact core dependency.
+The main workflow tests and builds once, verifies the packed entry points,
+then publishes new stable versions in core, React, Vue order. Existing versions
+are skipped. A manual run on main or a published GitHub Release can retry a
+partial release. Pull requests only publish previews.
+
+All three npm packages trust `houtanrocky/uniswap-widget` and workflow
+`publish.yml` through GitHub Actions OIDC. Only the publish job receives
+`id-token: write`. No long-lived npm token is required.
 
 ## Version management
 

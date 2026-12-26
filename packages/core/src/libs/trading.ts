@@ -3,6 +3,7 @@ import { ethers } from "ethers";
 import { PoolConfig } from "../types";
 import { toChecksumAddress } from "../utils/addresses";
 import { assertBasePair, assertBaseWallet, BASE_CHAIN_ID, confirmTransaction, parseAmount, type SwapControls } from "../swap/safety";
+import { swapErrorMessage } from "../swap/errors";
 import { getProvider } from "./provider";
 
 const ERC20_ABI = [
@@ -25,7 +26,6 @@ const V2_FACTORY_ABI = [
 ];
 
 const V2_PAIR_ABI = [
-  "function getReserves() external view returns (uint112 reserve0, uint112 reserve1, uint32 blockTimestampLast)",
   "function token0() external view returns (address)",
   "function token1() external view returns (address)",
 ];
@@ -144,102 +144,24 @@ export class TokenSwapper {
     }
   }
 
-  private async checkPool(): Promise<{
-    exists: boolean;
-    pairAddress: string;
-    reserves?: { reserve0: ethers.BigNumber; reserve1: ethers.BigNumber };
-  }> {
+  private async checkPool() {
     if (!this.provider || !this.router) throw new Error("Not initialized");
+    let pairAddress = this.poolConfig?.poolAddress;
+    if (!pairAddress || pairAddress === ethers.constants.AddressZero) {
+      const factory = new ethers.Contract(await this.router.factory(), V2_FACTORY_ABI, this.provider);
+      pairAddress = await factory.getPair(this.tokenInAddress, this.tokenOutAddress);
+    }
+    if (!pairAddress || pairAddress === ethers.constants.AddressZero) {
+      throw new Error("No direct Base V2 pool for this pair");
+    }
 
-    try {
-      const pairAddress = this.poolConfig?.poolAddress || "";
-      console.log("Initial pool address:", pairAddress);
-
-      let finalPairAddress = pairAddress;
-      if (!pairAddress || pairAddress === ethers.constants.AddressZero) {
-        console.log("No pool address provided, checking factory");
-        const factoryAddress = await this.router.factory();
-        console.log("Factory address:", factoryAddress);
-
-        const factory = new ethers.Contract(
-          factoryAddress,
-          V2_FACTORY_ABI,
-          this.provider
-        );
-        const factoryPairAddress = await factory.getPair(
-          this.tokenInAddress,
-          this.tokenOutAddress
-        );
-        console.log("Factory pair lookup result:", factoryPairAddress);
-
-        if (factoryPairAddress === ethers.constants.AddressZero) {
-          console.log("Factory returned zero address");
-          return { exists: false, pairAddress: factoryPairAddress };
-        }
-        finalPairAddress = factoryPairAddress;
-      }
-
-      console.log("Using pair address:", finalPairAddress);
-      const pair = new ethers.Contract(
-        finalPairAddress,
-        V2_PAIR_ABI,
-        this.provider
-      );
-
-      try {
-        console.log("Getting reserves and tokens...");
-        const [reserve0, reserve1] = await pair.getReserves();
-        const token0 = await pair.token0();
-        const token1 = await pair.token1();
-
-        console.log("Pool tokens:", {
-          token0: token0.toLowerCase(),
-          token1: token1.toLowerCase(),
-          expectedToken0: this.tokenInAddress.toLowerCase(),
-          expectedToken1: this.tokenOutAddress.toLowerCase(),
-        });
-
-        const poolTokens = new Set([
-          token0.toLowerCase(),
-          token1.toLowerCase(),
-        ]);
-        const expectedTokens = new Set([
-          this.tokenInAddress.toLowerCase(),
-          this.tokenOutAddress.toLowerCase(),
-        ]);
-
-        const tokensMatch = Array.from(poolTokens).every((t) =>
-          expectedTokens.has(t)
-        );
-        console.log("Tokens match:", tokensMatch);
-
-        if (!tokensMatch) {
-          console.log("Token mismatch in pool");
-          return { exists: false, pairAddress: finalPairAddress };
-        }
-
-        const reserves =
-          token0.toLowerCase() === this.tokenInAddress.toLowerCase()
-            ? { reserve0, reserve1 }
-            : { reserve0: reserve1, reserve1: reserve0 };
-
-        return { exists: true, pairAddress: finalPairAddress, reserves };
-      } catch (error) {
-        console.error("Pool check error:", {
-          error,
-          pairAddress: finalPairAddress,
-          tokenIn: this.tokenInAddress,
-          tokenOut: this.tokenOutAddress,
-        });
-        return { exists: false, pairAddress: finalPairAddress };
-      }
-    } catch (error) {
-      console.error("Pool lookup error:", {
-        error,
-        tokenIn: this.tokenInAddress,
-        tokenOut: this.tokenOutAddress,
-      });
-      return { exists: false, pairAddress: ethers.constants.AddressZero };
+    // The router reads the current reserves when computing getAmountsOut.
+    const pair = new ethers.Contract(pairAddress, V2_PAIR_ABI, this.provider);
+    const tokens = await Promise.all([pair.token0(), pair.token1()]);
+    const addresses = new Set(tokens.map(token => token.toLowerCase()));
+    if (addresses.size !== 2 || !addresses.has(this.tokenInAddress.toLowerCase()) ||
+        !addresses.has(this.tokenOutAddress.toLowerCase())) {
+      throw new Error("Pool tokens do not match the selected pair");
     }
   }
 
@@ -255,10 +177,7 @@ export class TokenSwapper {
       // Legacy callers supply integer strings in base units.
       const amountInWei = parseAmount(amountIn, amountIn.includes(".") ? inputDecimals : 0);
 
-      const poolInfo = await this.checkPool();
-      if (!poolInfo.exists || !poolInfo.reserves) {
-        throw new Error("Pool validation failed");
-      }
+      await this.checkPool();
 
       const path = [this.tokenInAddress, this.tokenOutAddress];
       const amounts = await this.router.callStatic.getAmountsOut(
@@ -289,7 +208,7 @@ export class TokenSwapper {
         totalAmountOut: "0",
         userAmount: "0",
         portionAmount: "0",
-        error: error.message || "Failed to get quote",
+        error: swapErrorMessage(error, "Failed to get quote"),
       };
     }
   }
@@ -378,7 +297,6 @@ export class TokenSwapper {
   }
 
   async getSignerAddress(): Promise<string> {
-    await this.initialize();
     if (!this.signer) throw new Error("Signer not initialized");
     return this.signer.getAddress();
   }

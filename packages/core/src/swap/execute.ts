@@ -53,7 +53,12 @@ export async function executeSwap({
   await confirmTransaction(provider, txHash, "Swap");
 
   if (onSwap) {
-    await onSwap(inputAmount, outputAmount);
+    try {
+      await onSwap(inputAmount, outputAmount);
+    } catch (error) {
+      // A host callback cannot change an already confirmed transaction.
+      console.error("Swap confirmed, but onSwap failed", txHash, error);
+    }
   }
 
   return txHash;

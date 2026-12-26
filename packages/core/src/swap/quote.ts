@@ -1,3 +1,4 @@
+import { RATE_LIMIT_CONFIG } from "../config/rateLimit";
 import { ethers } from "ethers";
 import { TokenSwapper } from "../libs/trading";
 import { assertBasePair, assertBaseWallet, parseAmount } from "./safety";
@@ -22,13 +23,11 @@ export interface QuoteResult {
   };
 }
 
-/**
- * Framework-agnostic quote fetch.
- *
- * This is the logic that used to live inline in the React `useQuote` hook,
- * lifted out so React, Vue, and any other binding share one implementation.
- * Reactive concerns (debounce, state, abort wiring) stay in the framework layer.
- */
+// Share simultaneous reads only. A settled price is never reused. Each caller
+// independently checks its signer, token pair and cancellation signal.
+const pendingQuotes = new Map<string, Promise<string>>();
+
+/** Fetch one direct V2 quote. UI adapters use scheduleQuote for cancellation and timeouts. */
 export async function getQuote({
   signer,
   inputToken,
@@ -48,21 +47,35 @@ export async function getQuote({
   const amountInWei = parseAmount(inputAmount, inputToken.decimals);
   await assertBaseWallet(signer);
 
-  const swapper = new TokenSwapper(
-    inputToken.address,
-    outputToken.address,
-    undefined,
-    signer
-  );
-
-  await swapper.verifyDecimals(inputToken.decimals, outputToken.decimals);
   signal?.throwIfAborted();
-  const result = await swapper.getQuote(amountInWei.toString());
-  signal?.throwIfAborted();
-  if (result.error) throw new Error(`Quote simulation failed: ${result.error}`);
+  const key = JSON.stringify([
+    inputToken.address.toLowerCase(), inputToken.decimals,
+    outputToken.address.toLowerCase(), outputToken.decimals, amountInWei.toString(),
+  ]);
+  let pending = pendingQuotes.get(key);
+  if (!pending) {
+    const swapper = new TokenSwapper(inputToken.address, outputToken.address, undefined, signer);
+    let timer: ReturnType<typeof setTimeout>;
+    const timeout = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Quote timed out. Try again.")), RATE_LIMIT_CONFIG.QUOTE_TIMEOUT);
+    });
+    const read = async () => {
+      await swapper.verifyDecimals(inputToken.decimals, outputToken.decimals);
+      const result = await swapper.getQuote(amountInWei.toString());
+      if (result.error) throw new Error(`Quote simulation failed: ${result.error}`);
+      return result.userAmount;
+    };
+    pending = Promise.race([read(), timeout]).finally(() => {
+      clearTimeout(timer);
+      if (pendingQuotes.get(key) === pending) pendingQuotes.delete(key);
+    });
+    pendingQuotes.set(key, pending);
+  }
 
+  const outputAmount = await pending;
+  signal?.throwIfAborted();
   return {
-    outputAmount: result.userAmount,
+    outputAmount,
     routeInfo: {
       isDirectRoute: true,
       routeString: `Direct via ${poolConfig.tokenIn.symbol}/${poolConfig.tokenOut.symbol} Pool`,

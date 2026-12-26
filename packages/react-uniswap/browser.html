@@ -1,0 +1,13 @@
+<!doctype html>
+<div id="app"></div>
+<script type="module">
+  import React from "react";
+  import { createRoot } from "react-dom/client";
+  import SwapWidget from "./src/components/SwapWidget";
+  import { WalletAdapterProvider } from "./src/wallet/context";
+  const adapter = () => ({ isConnected: true, signer: window.testSigner, connect() {} });
+  createRoot(document.getElementById("app")).render(
+    React.createElement(WalletAdapterProvider, { adapter },
+      React.createElement(SwapWidget, { slippageBps: 50 }))
+  );
+</script>

@@ -9,6 +9,7 @@ export const RATE_LIMIT_CONFIG = {
   
   // Debounce delays in milliseconds
   BALANCE_DEBOUNCE: 500,    // Balance fetching debounce
+  QUOTE_TIMEOUT: 15000,      // Includes asynchronous signer resolution
   QUOTE_DEBOUNCE: 1000,      // Quote fetching debounce
   SEARCH_DEBOUNCE: 500,     // Token search debounce
   
@@ -37,4 +38,4 @@ export function getChainRateLimitSettings() {
     THROTTLE_LIMIT: RATE_LIMIT_CONFIG.PROVIDER_THROTTLE_LIMIT,
     MIN_REQUEST_INTERVAL: RATE_LIMIT_CONFIG.MIN_REQUEST_INTERVAL,
   };
-} 
+}

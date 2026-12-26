@@ -1,8 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
+  workflow_call:
   pull_request:
 
 permissions:
@@ -14,7 +13,8 @@ concurrency:
 
 jobs:
   verify:
-    runs-on: ubuntu-latest
+    # Playwright 1.58 ships Chromium dependencies for Ubuntu 24.04.
+    runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@v6
       - uses: pnpm/action-setup@v6
@@ -26,9 +26,27 @@ jobs:
       - run: pnpm lint
       - run: pnpm typecheck
       - run: pnpm test
+      - run: pnpm exec playwright install --with-deps chromium
+      - run: pnpm test:browser
       - run: pnpm build:all
+      - name: Pack verified libraries in dependency order
+        run: |
+          mkdir -p "$RUNNER_TEMP/packages"
+          for package in core react-uniswap vue-uniswap; do
+            pnpm --dir "packages/$package" pack --pack-destination "$RUNNER_TEMP/packages"
+          done
+          node scripts/publish.mjs "$RUNNER_TEMP/packages" --check
+      - uses: actions/upload-artifact@v4
+        if: github.event_name != 'pull_request'
+        with:
+          name: npm-packages
+          path: ${{ runner.temp }}/packages/*.tgz
+          if-no-files-found: error
+          retention-days: 7
+          overwrite: true
       # build:all includes VitePress. Publish only verified library packages.
       - name: Publish preview packages
+        if: github.event_name == 'pull_request' || github.event_name == 'push'
         run: >-
           pnpm exec pkg-pr-new publish --pnpm --previewVersion --no-compact
           --packageManager=pnpm,npm

@@ -51,7 +51,7 @@ const state = createWidgetState();
 const { isConnected, address, getSigner, connect, disconnect, AccountButton } =
   useWallet();
 
-useQuote({ connected: isConnected, address, state, poolConfig, getSigner });
+const retryQuote = useQuote({ connected: isConnected, address, state, poolConfig, getSigner });
 const { swap, isSwapping } = useSwap({ controls: props, state, getSigner, onSwap: props.onSwap });
 
 const summary = computed(() => state.outputAmount
@@ -235,9 +235,12 @@ function tokenLogo(token: TokenInfo): string | undefined {
     <!-- Error Message -->
     <div
       v-if="state.error"
+      role="alert"
       class="mb-2 p-4 bg-red-50 text-red-500 rounded-2xl overflow-x-hidden"
     >
       {{ state.error }}
+      <button v-if="isConnected && state.inputAmount && !state.outputAmount" type="button"
+        class="ml-2 underline" @click="retryQuote">Retry quote</button>
     </div>
 
     <!-- Action Button -->

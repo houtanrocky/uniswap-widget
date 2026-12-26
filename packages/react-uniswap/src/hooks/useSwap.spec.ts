@@ -1,6 +1,8 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 
-vi.mock("@uniswap-widget/core", () => ({ executeSwap: vi.fn() }));
+vi.mock("@uniswap-widget/core", async importActual => ({
+  ...await importActual<typeof import("@uniswap-widget/core")>(), executeSwap: vi.fn(),
+}));
 
 import { executeSwap } from "@uniswap-widget/core";
 import type { SwapState, TokenInfo } from "@uniswap-widget/core";
