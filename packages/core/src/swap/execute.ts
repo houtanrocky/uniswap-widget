@@ -2,13 +2,15 @@ import { ethers } from "ethers";
 import { TokenSwapper } from "../libs/trading";
 import type { TokenInfo } from "../types";
 
-export interface ExecuteSwapParams {
+import { assertBasePair, assertBaseWallet, confirmTransaction, minimumOutput, parseAmount, type SwapControls } from "./safety";
+
+export interface ExecuteSwapParams extends SwapControls {
   signer: ethers.Signer;
   inputToken: TokenInfo;
   outputToken: TokenInfo;
   inputAmount: string;
   outputAmount: string;
-  /** Optional callback fired once the swap transaction is mined. */
+  /** Optional callback fired after a successful receipt, with the original quoted amounts. */
   onSwap?: (inputAmount: string, outputAmount: string) => Promise<void> | void;
 }
 
@@ -28,7 +30,16 @@ export async function executeSwap({
   inputAmount,
   outputAmount,
   onSwap,
+  slippageBps,
+  approvalMode,
 }: ExecuteSwapParams): Promise<string> {
+  assertBasePair(inputToken, outputToken);
+  const amountIn = parseAmount(inputAmount, inputToken.decimals);
+  const minimum = minimumOutput(outputAmount, outputToken.decimals, slippageBps);
+  const provider = signer.provider;
+  if (!provider) throw new Error("Provider not found");
+  await assertBaseWallet(signer);
+
   const swapper = new TokenSwapper(
     inputToken.address,
     outputToken.address,
@@ -37,12 +48,9 @@ export async function executeSwap({
   );
 
   const signerAddress = await swapper.getSignerAddress();
-  const txHash = await swapper.executeSwap(inputAmount, outputAmount, signerAddress);
-
-  // Wait for the transaction to be mined via the wallet's provider.
-  const provider = signer.provider;
-  if (!provider) throw new Error("Provider not found");
-  await provider.waitForTransaction(txHash);
+  await swapper.verifyDecimals(inputToken.decimals, outputToken.decimals);
+  const txHash = await swapper.executeSwap(amountIn, minimum, signerAddress, undefined, approvalMode);
+  await confirmTransaction(provider, txHash, "Swap");
 
   if (onSwap) {
     await onSwap(inputAmount, outputAmount);

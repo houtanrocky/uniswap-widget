@@ -230,6 +230,8 @@ export default function SwapPage() {
 
 | Prop | Type | Required | Description |
 |------|------|----------|-------------|
+| `slippageBps` | `number` | No | Integer from 0 to 9999, default 0. Set 50 for 0.5% tolerance. |
+| `approvalMode` | `"exact"\| "unlimited"` | No | New approvals default to the exact input amount. Sufficient existing approvals are reused. |
 | `poolConfig` | `PoolConfig` | No | The pool to trade against (see below) |
 | `theme` | `Partial<ThemeConfig>` | No | Override colors/spacing. `lightTheme` / `darkTheme` are exported |
 | `allowTokenChange` | `boolean` | No | Allow the user to switch tokens |
@@ -245,7 +247,7 @@ export default function SwapPage() {
 |-------|------|-------------|
 | `tokenIn` / `tokenOut` | `TokenInfo` | The traded tokens (`chainId`, `address`, `decimals`, `symbol`, `name`, `logoURI`) |
 | `poolAddress` | `string` | The pool/pair address |
-| `version` | `'V2' \| 'V3'` | Pool type |
+| `version` | `'V2' \| 'V3'` | Swaps require V2 on Base (8453). |
 | `fee` | `number` | V3 fee tier (e.g. `500`, `3000`, `10000`) |
 
 ## Exports

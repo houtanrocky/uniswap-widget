@@ -81,6 +81,7 @@ export const UNISWAP_V2_FACTORY_ADDRESS =
 export const UNISWAP_V2_ROUTER_ADDRESS =
   "0x4752ba5dbc23f44d87826276bf6fd6b1c372ad24";
 
+/** Legacy percentage preset. Swap controls use integer slippageBps and default to zero. */
 export const DEFAULT_SLIPPAGE = 0.5;
 export const DEFAULT_DEADLINE_MINUTES = 20;
 

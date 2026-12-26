@@ -2,6 +2,7 @@ import React, { useState, useMemo, useEffect } from "react";
 import {
   DEFAULT_POOL_CONFIG,
   lightTheme,
+  swapSummary,
   type SwapState,
   type SwapProps,
   type ThemeConfig,
@@ -23,6 +24,8 @@ const SwapWidget: React.FC<SwapProps> = ({
   poolConfig = DEFAULT_POOL_CONFIG,
   theme: customTheme = {},
   onSwap,
+  slippageBps,
+  approvalMode,
 }) => {
   const {
     isConnected,
@@ -83,9 +86,16 @@ const SwapWidget: React.FC<SwapProps> = ({
 
   // Always call hooks, but pass undefined if no signer
   useQuote({ state, setState, poolConfig, signer: signer || undefined });
-  const { swap } = useSwap({ state, setState, onSwap, signer: signer || undefined });
+  const { swap } = useSwap({ slippageBps, approvalMode, state, setState, onSwap, signer: signer || undefined });
+
+  const summary = state.outputAmount
+    ? swapSummary(state.outputAmount, poolConfig.tokenOut, { slippageBps, approvalMode })
+    : undefined;
+  const swapDisabled = state.loading || isSwapping || !summary?.minimum ||
+    state.inputToken !== poolConfig.tokenIn || state.outputToken !== poolConfig.tokenOut;
 
   const handleSwap = async () => {
+    if (swapDisabled) return;
     if (!signer) {
       setState(prev => ({ ...prev, error: "Please connect your wallet" }));
       return;
@@ -95,14 +105,13 @@ const SwapWidget: React.FC<SwapProps> = ({
       await swap();
     } finally {
       setIsSwapping(false);
-      setState((prev) => ({ ...prev, inputAmount: "", outputAmount: "" }));
     }
   };
 
   const handleInputAmountChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const value = e.target.value;
     if (value === "" || /^\d*\.?\d*$/.test(value)) {
-      setState((prev) => ({ ...prev, inputAmount: value }));
+      setState((prev) => ({ ...prev, inputAmount: value, outputAmount: "" }));
     }
   };
 
@@ -130,7 +139,7 @@ const SwapWidget: React.FC<SwapProps> = ({
         <div className="flex items-center">
           <input
             type="text"
-            disabled={!isConnected}
+            disabled={!isConnected || isSwapping}
             value={state.inputAmount}
             onChange={handleInputAmountChange}
             className={cx(
@@ -261,6 +270,15 @@ const SwapWidget: React.FC<SwapProps> = ({
         </div>
       </div>
 
+      {summary && (
+        <div className="mb-2 text-sm" aria-live="polite">
+          {summary.error || <>
+            Minimum received: {summary.minimum} {poolConfig.tokenOut.symbol}<br />
+            Slippage: {summary.slippage}% · New approval: {summary.approvalMode}
+          </>}
+        </div>
+      )}
+
       {/* Error Message */}
       {state.error && (
         <div className="mb-2 p-4 bg-red-50 text-red-500 rounded-2xl overflow-x-hidden">
@@ -271,27 +289,16 @@ const SwapWidget: React.FC<SwapProps> = ({
       {/* Action Button */}
       {isConnected ? (
         <button
-          disabled={
-            state.loading ||
-            isSwapping ||
-            !state.inputAmount ||
-            Number(state.inputAmount) <= 0
-          }
+          disabled={swapDisabled}
           onClick={handleSwap}
           className="w-full py-4 rounded-2xl transition-colors cursor-pointer"
           style={{
             backgroundColor:
-              state.loading ||
-              isSwapping ||
-              !state.inputAmount ||
-              Number(state.inputAmount) <= 0
+              swapDisabled
                 ? theme.swapButton.disabledBackground
                 : theme.swapButton.background,
             color:
-              state.loading ||
-              isSwapping ||
-              !state.inputAmount ||
-              Number(state.inputAmount) <= 0
+              swapDisabled
                 ? theme.swapButton.disabledText
                 : theme.swapButton.text,
           }}

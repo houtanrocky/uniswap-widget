@@ -1,0 +1,9 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "buildCommand": "pnpm --filter @examples/basic build",
+  "outputDirectory": "examples/basic/dist",
+  "rewrites": [
+    { "source": "/api/uniswap/v1/quote", "destination": "/api/quote" },
+    { "source": "/api/uniswap/v2/Search.v1.SearchService/SearchTokens", "destination": "/api/search" }
+  ]
+}

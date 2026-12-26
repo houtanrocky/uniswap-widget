@@ -2,6 +2,7 @@
 import { ethers } from "ethers";
 import { PoolConfig } from "../types";
 import { toChecksumAddress } from "../utils/addresses";
+import { assertBasePair, assertBaseWallet, BASE_CHAIN_ID, confirmTransaction, parseAmount, type SwapControls } from "../swap/safety";
 import { getProvider } from "./provider";
 
 const ERC20_ABI = [
@@ -51,6 +52,7 @@ export class TokenSwapper {
   private tokenInAddress: string;
   private tokenOutAddress: string;
   private poolConfig: PoolConfig | null = null;
+  private decimals?: [number, number];
   private routerAddress?: string;
 
   constructor(
@@ -66,6 +68,8 @@ export class TokenSwapper {
       const config = tokenInAddressOrConfig as PoolConfig;
       this.tokenInAddress = toChecksumAddress(config.tokenIn.address);
       this.tokenOutAddress = toChecksumAddress(config.tokenOut.address);
+      assertBasePair(config.tokenIn, config.tokenOut);
+      if (config.version !== "V2") throw new Error("Only Base V2 swaps are supported");
       this.poolConfig = config;
     } else {
       throw new Error("Invalid constructor arguments");
@@ -88,7 +92,10 @@ export class TokenSwapper {
     // the many eth_call reads this widget makes (balanceOf, decimals,
     // getReserves, getAmountsOut, ...). Only approve/swap go through the signer.
     if (!this.provider) {
-      this.provider = getProvider(8453);
+      this.provider = getProvider(BASE_CHAIN_ID);
+    }
+    if ((await this.provider.getNetwork()).chainId !== BASE_CHAIN_ID) {
+      throw new Error("Read provider must be on Base (8453)");
     }
 
     if (!this.router) {
@@ -119,6 +126,21 @@ export class TokenSwapper {
         ERC20_ABI,
         this.signer
       );
+    }
+  }
+
+  private async tokenDecimals(): Promise<[number, number]> {
+    return this.decimals ??= await Promise.all([
+      this.tokenIn!.decimals() as Promise<number>,
+      this.tokenOut!.decimals() as Promise<number>,
+    ]);
+  }
+
+  async verifyDecimals(input: number, output: number) {
+    await this.initialize();
+    const [actualInput, actualOutput] = await this.tokenDecimals();
+    if (input !== actualInput || output !== actualOutput) {
+      throw new Error("Configured decimals do not match token contracts");
     }
   }
 
@@ -201,11 +223,6 @@ export class TokenSwapper {
             ? { reserve0, reserve1 }
             : { reserve0: reserve1, reserve1: reserve0 };
 
-        console.log("Pool reserves:", {
-          reserve0: ethers.utils.formatEther(reserves.reserve0),
-          reserve1: ethers.utils.formatEther(reserves.reserve1),
-        });
-
         return { exists: true, pairAddress: finalPairAddress, reserves };
       } catch (error) {
         console.error("Pool check error:", {
@@ -234,23 +251,9 @@ export class TokenSwapper {
         throw new Error("Not initialized");
       }
 
-      let amountInWei: ethers.BigNumber;
-      try {
-        amountInWei = ethers.BigNumber.from(amountIn);
-        if (amountInWei.isZero()) {
-          throw new Error("Amount must be positive");
-        }
-      } catch {
-        if (
-          !/^\d*\.?\d*$/.test(amountIn) ||
-          isNaN(Number(amountIn)) ||
-          Number(amountIn) === 0
-        ) {
-          throw new Error("Invalid amount");
-        }
-        const decimals = await this.tokenIn!.decimals();
-        amountInWei = ethers.utils.parseUnits(amountIn, decimals);
-      }
+      const [inputDecimals, outputDecimals] = await this.tokenDecimals();
+      // Legacy callers supply integer strings in base units.
+      const amountInWei = parseAmount(amountIn, amountIn.includes(".") ? inputDecimals : 0);
 
       const poolInfo = await this.checkPool();
       if (!poolInfo.exists || !poolInfo.reserves) {
@@ -275,10 +278,10 @@ export class TokenSwapper {
       }
 
       return {
-        amountIn: ethers.utils.formatEther(amounts[0]),
-        totalAmountOut: ethers.utils.formatEther(amountOut),
-        userAmount: ethers.utils.formatEther(userAmount),
-        portionAmount: ethers.utils.formatEther(portionAmount),
+        amountIn: ethers.utils.formatUnits(amounts[0], inputDecimals),
+        totalAmountOut: ethers.utils.formatUnits(amountOut, outputDecimals),
+        userAmount: ethers.utils.formatUnits(userAmount, outputDecimals),
+        portionAmount: ethers.utils.formatUnits(portionAmount, outputDecimals),
       };
     } catch (error: any) {
       return {
@@ -295,20 +298,22 @@ export class TokenSwapper {
     amountIn: string | ethers.BigNumber,
     minAmountOut: string | ethers.BigNumber,
     recipient: string,
-    deadline = Math.floor(Date.now() / 1000) + 1200 // 20 minutes
+    deadline = Math.floor(Date.now() / 1000) + 1200,
+    approvalMode: SwapControls["approvalMode"] = "exact"
   ): Promise<string> {
     await this.initialize();
     if (!this.signer) throw new Error("Not initialized");
-
-    const amountInWei =
-      typeof amountIn === "string"
-        ? ethers.utils.parseEther(amountIn)
-        : amountIn;
-
-    const minAmountOutWei =
-      typeof minAmountOut === "string"
-        ? ethers.utils.parseEther(minAmountOut)
-        : minAmountOut;
+    if (approvalMode !== "exact" && approvalMode !== "unlimited") {
+      throw new Error("Invalid approval mode");
+    }
+    const [inputDecimals, outputDecimals] = await this.tokenDecimals();
+    const amountInWei = typeof amountIn === "string" ? parseAmount(amountIn, inputDecimals) : amountIn;
+    const minAmountOutWei = typeof minAmountOut === "string" ? parseAmount(minAmountOut, outputDecimals) : minAmountOut;
+    for (const amount of [amountInWei, minAmountOutWei]) {
+      if (amount.lte(0) || amount.gt(ethers.constants.MaxUint256)) {
+        throw new Error("Invalid swap amount");
+      }
+    }
 
     // Read allowance via the dedicated RPC.
     const allowance = await this.tokenIn!.allowance(
@@ -318,14 +323,17 @@ export class TokenSwapper {
 
     if (allowance.lt(amountInWei)) {
       // Write through the wallet, then wait via the dedicated RPC.
+      await assertBaseWallet(this.signer);
       const approveTx = await this.tokenInWrite!.approve(
         this.router!.address,
-        ethers.constants.MaxUint256
+        approvalMode === "unlimited" ? ethers.constants.MaxUint256 : amountInWei
       );
-      await this.provider!.waitForTransaction(approveTx.hash);
+      await confirmTransaction(this.provider!, approveTx.hash, "Approval");
     }
 
     const path = [this.tokenInAddress, this.tokenOutAddress];
+    // The user may switch networks while approval is pending.
+    await assertBaseWallet(this.signer);
     const tx = await this.routerWrite!.swapExactTokensForTokens(
       amountInWei,
       minAmountOutWei,

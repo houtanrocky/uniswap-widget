@@ -1,4 +1,4 @@
-import { useEffect, useRef } from "react";
+import { useEffect } from "react";
 import { ethers } from "ethers";
 import {
   getQuote,
@@ -8,8 +8,7 @@ import {
 } from "@uniswap-widget/core";
 
 /**
- * React binding for the core `getQuote`. Owns the reactive concerns  debounce,
- * de-duplication, abort, and state writes  while the actual quote logic lives
+ * React binding for the core `getQuote`. Owns the reactive concerns  debounce, abort, and state writes  while the actual quote logic lives
  * in `@uniswap-widget/core`.
  */
 export default function useQuote({
@@ -23,103 +22,45 @@ export default function useQuote({
   setState: React.Dispatch<React.SetStateAction<SwapState>>;
   poolConfig: PoolConfig;
 }) {
-  const debounceTimeout = useRef<NodeJS.Timeout>();
-  const lastQuoteParams = useRef<string>("");
-  const abortController = useRef<AbortController>();
-
   useEffect(() => {
-    // Initialize tokens from pool config
-    setState((prev) => ({
+    const controller = new AbortController();
+    const { signal } = controller;
+    const inputAmount = state.inputAmount;
+    const active = !!signer && /[1-9]/.test(inputAmount);
+    setState(prev => ({
       ...prev,
       inputToken: poolConfig.tokenIn,
       outputToken: poolConfig.tokenOut,
+      outputAmount: "",
+      routeInfo: undefined,
+      loading: active,
+      error: signer ? null : "Please connect your wallet",
     }));
-  }, [poolConfig]);
+    if (!active || !signer) return;
 
-  useEffect(() => {
-    if (debounceTimeout.current) {
-      clearTimeout(debounceTimeout.current);
-    }
-
-    if (abortController.current) {
-      abortController.current.abort();
-    }
-
-    async function updateQuote() {
-      if (!state.inputAmount || Number(state.inputAmount) === 0) {
-        setState((prev) => ({ ...prev, outputAmount: "" }));
-        return;
-      }
-
-      if (!signer) {
-        setState((prev) => ({
-          ...prev,
-          outputAmount: "",
-          error: "Please connect your wallet to get quotes",
-        }));
-        return;
-      }
-
-      const quoteKey = `${poolConfig.tokenIn.address}-${poolConfig.tokenOut.address}-${state.inputAmount}`;
-      if (lastQuoteParams.current === quoteKey) {
-        return;
-      }
-      lastQuoteParams.current = quoteKey;
-
-      const controller = new AbortController();
-      abortController.current = controller;
-
+    const timer = setTimeout(async () => {
       try {
-        setState((prev) => ({ ...prev, loading: true, error: null }));
-
-        const { outputAmount, routeInfo } = await getQuote({
-          signer,
+        const result = await getQuote({
+          signer, inputAmount, poolConfig, signal,
           inputToken: poolConfig.tokenIn,
           outputToken: poolConfig.tokenOut,
-          inputAmount: state.inputAmount,
-          poolConfig,
-          signal: controller.signal,
         });
-
-        if (controller.signal.aborted) {
-          return;
+        if (!signal.aborted) {
+          setState(prev => ({ ...prev, ...result, loading: false }));
         }
-
-        setState((prev) => ({ ...prev, outputAmount, routeInfo }));
-      } catch (err) {
-        if (controller.signal.aborted) {
-          return;
-        }
-
-        const errorMessage =
-          err instanceof Error ? err.message : "Failed to get quote";
-
-        setState((prev) => ({
-          ...prev,
-          outputAmount: "",
-          error: errorMessage,
-        }));
-      } finally {
-        if (!controller.signal.aborted) {
-          setState((prev) => ({ ...prev, loading: false }));
+      } catch (error) {
+        if (!signal.aborted) {
+          setState(prev => ({
+            ...prev, loading: false,
+            error: error instanceof Error ? error.message : "Failed to get quote",
+          }));
         }
       }
-    }
-
-    debounceTimeout.current = setTimeout(
-      updateQuote,
-      RATE_LIMIT_CONFIG.QUOTE_DEBOUNCE
-    );
+    }, RATE_LIMIT_CONFIG.QUOTE_DEBOUNCE);
 
     return () => {
-      if (debounceTimeout.current) {
-        clearTimeout(debounceTimeout.current);
-      }
-      if (abortController.current) {
-        abortController.current.abort();
-      }
+      clearTimeout(timer);
+      controller.abort();
     };
-  }, [state.inputAmount, poolConfig, signer]);
-
-  return;
+  }, [state.inputAmount, poolConfig, signer, setState]);
 }

@@ -98,3 +98,11 @@ Provided by the host app: `vue`, `@wagmi/core`, `viem`, `ethers`, and the
 
 The widget's network calls expect the host to proxy `/api/base-rpc` and
 `/api/uniswap/v2/...` (see `examples/vue/vite.config.ts`).
+
+## Swap controls
+
+Use a Base V2 pair with a wallet on chain 8453.
+`<SwapWidget :slippage-bps="50" approval-mode="exact" />` allows 0.5% slippage.
+The default is 0 basis points, with integer values from 0 to 9999 supported.
+New approvals default to the exact input amount. Use `approval-mode="unlimited"`
+only to explicitly grant maximum allowance. Existing sufficient approvals are reused.

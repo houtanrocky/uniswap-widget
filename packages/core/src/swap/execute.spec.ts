@@ -11,7 +11,7 @@ const { getSignerAddress, executeSwapMethod, ctor } = vi.hoisted(() => ({
 vi.mock("../libs/trading", () => ({
   TokenSwapper: vi.fn().mockImplementation((...args: unknown[]) => {
     ctor(...args);
-    return { getSignerAddress, executeSwap: executeSwapMethod };
+    return { verifyDecimals: vi.fn(), getSignerAddress, executeSwap: executeSwapMethod };
   }),
 }));
 
@@ -40,8 +40,8 @@ beforeEach(() => {
 
 describe("executeSwap", () => {
   it("sends the swap, waits for the tx, fires onSwap, and returns the hash", async () => {
-    const waitForTransaction = vi.fn().mockResolvedValue({});
-    const signer = { provider: { waitForTransaction } } as unknown as ethers.Signer;
+    const waitForTransaction = vi.fn().mockResolvedValue({ status: 1 });
+    const signer = { provider: { waitForTransaction }, getChainId: async () => 8453 } as unknown as ethers.Signer;
     getSignerAddress.mockResolvedValue("0xUser");
     executeSwapMethod.mockResolvedValue("0xhash");
     const onSwap = vi.fn();
@@ -56,7 +56,7 @@ describe("executeSwap", () => {
     });
 
     expect(hash).toBe("0xhash");
-    expect(executeSwapMethod).toHaveBeenCalledWith("1", "2", "0xUser");
+    expect(executeSwapMethod).toHaveBeenCalledWith(ethers.utils.parseEther("1"), ethers.utils.parseEther("2"), "0xUser", undefined, undefined);
     expect(waitForTransaction).toHaveBeenCalledWith("0xhash");
     expect(onSwap).toHaveBeenCalledWith("1", "2");
   });
@@ -78,8 +78,8 @@ describe("executeSwap", () => {
   });
 
   it("works without an onSwap callback", async () => {
-    const waitForTransaction = vi.fn().mockResolvedValue({});
-    const signer = { provider: { waitForTransaction } } as unknown as ethers.Signer;
+    const waitForTransaction = vi.fn().mockResolvedValue({ status: 1 });
+    const signer = { provider: { waitForTransaction }, getChainId: async () => 8453 } as unknown as ethers.Signer;
     getSignerAddress.mockResolvedValue("0xUser");
     executeSwapMethod.mockResolvedValue("0xhash");
 

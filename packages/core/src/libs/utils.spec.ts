@@ -6,10 +6,9 @@ describe('libs/utils', () => {
     expect(fromReadableAmount(1, 18).toString()).toBe('1000000000000000000')
   })
 
-  it('toReadableAmount formats and truncates to 4 characters', () => {
-    // formatUnits(1_000_000, 6) === "1.0"
+  it('preserves whole digits and fractional precision', () => {
     expect(toReadableAmount(1_000_000, 6)).toBe('1.0')
-    // formatUnits(1_234_500, 6) === "1.2345", sliced to 4 chars -> "1.23"
-    expect(toReadableAmount(1_234_500, 6)).toBe('1.23')
+    expect(toReadableAmount(1_234_500, 6)).toBe('1.2345')
+    expect(toReadableAmount('12345000000000000000001', 18)).toBe('12345.000000000000000001')
   })
 })
